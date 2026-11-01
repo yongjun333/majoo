@@ -1,6 +1,7 @@
 import Link from "next/link";
 import DeleteButton from "@/components/DeleteButton";
 import Avatar from "@/components/Avatar";
+import ReportButton from "@/components/ReportButton";
 
 export type PostCardData = {
   id: string;
@@ -40,11 +41,16 @@ export default function PostCard({
         alt=""
         className="w-full rounded-[2px] bg-line object-cover"
       />
-      {post.caption && (
-        <p className="mt-3 max-w-[34em] text-[15px] leading-relaxed text-ink-soft">
-          {post.caption}
-        </p>
-      )}
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        {post.caption ? (
+          <p className="max-w-[34em] flex-1 text-[15px] leading-relaxed text-ink-soft">
+            {post.caption}
+          </p>
+        ) : (
+          <span />
+        )}
+        {!isOwn && <ReportButton postId={post.id} />}
+      </div>
     </article>
   );
 }

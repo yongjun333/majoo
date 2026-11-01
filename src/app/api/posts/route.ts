@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs/promises";
 import db from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { VISIBLE_POST_SQL } from "@/lib/moderation";
 
 const UPLOAD_DIR = path.join(process.cwd(), "uploads");
 
@@ -34,14 +35,15 @@ export async function GET(req: NextRequest) {
                 users.nickname, users.display_name, users.avatar_path
          FROM posts
          JOIN users ON posts.user_id = users.id
-         WHERE posts.user_id = ?
+         WHERE (posts.user_id = ?
             OR posts.user_id IN (
               SELECT followee_id FROM follows WHERE follower_id = ?
-            )
+            ))
+           AND ${VISIBLE_POST_SQL}
          ORDER BY posts.created_at DESC
          LIMIT 100`
       )
-      .all(user.id, user.id);
+      .all(user.id, user.id, user.id, user.id);
   }
 
   return NextResponse.json({ posts: rows });

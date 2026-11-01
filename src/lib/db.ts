@@ -79,6 +79,16 @@ db.exec(`
     created_at TEXT NOT NULL,
     PRIMARY KEY (blocker_id, blocked_id)
   );
+
+  CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY,
+    reporter_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    UNIQUE(reporter_id, post_id)
+  );
 `);
 
 export default db;

@@ -5,6 +5,7 @@ import NavBar from "@/components/NavBar";
 import FollowButton from "@/components/FollowButton";
 import InterestButton from "@/components/InterestButton";
 import DeleteButton from "@/components/DeleteButton";
+import BlockButton from "@/components/BlockButton";
 import Avatar from "@/components/Avatar";
 import Link from "next/link";
 import {
@@ -13,6 +14,8 @@ import {
   getTodayRegistrationTarget,
   isUnlocked,
 } from "@/lib/interest";
+import { isBlocked } from "@/lib/block";
+import { VISIBLE_POST_SQL } from "@/lib/moderation";
 
 type ProfileRow = {
   id: string;
@@ -46,13 +49,25 @@ export default async function ProfilePage({
 
   if (!profile) notFound();
 
-  const posts = db
-    .prepare(
-      "SELECT id, image_path, caption FROM posts WHERE user_id = ? ORDER BY created_at DESC"
-    )
-    .all(profile.id) as PostRow[];
-
   const isSelf = me.id === profile.id;
+  const blockedByMe = isSelf ? false : isBlocked(me.id, profile.id);
+
+  const posts = isSelf
+    ? (db
+        .prepare(
+          "SELECT id, image_path, caption FROM posts WHERE user_id = ? ORDER BY created_at DESC"
+        )
+        .all(profile.id) as PostRow[])
+    : blockedByMe
+    ? []
+    : (db
+        .prepare(
+          `SELECT id, image_path, caption FROM posts
+           WHERE user_id = ? AND ${VISIBLE_POST_SQL}
+           ORDER BY created_at DESC`
+        )
+        .all(profile.id, me.id, me.id, me.id) as PostRow[]);
+
   const isFollowing = isSelf
     ? false
     : !!db
@@ -102,7 +117,15 @@ export default async function ProfilePage({
                 프로필 편집
               </Link>
             )}
-            {!isSelf && unlocked && (
+            {!isSelf && blockedByMe && (
+              <div>
+                <p className="text-sm text-ink-faint">차단한 사람이에요. 서로의 사진이 보이지 않아요.</p>
+                <div className="mt-2">
+                  <BlockButton nickname={profile.nickname} blocked={blockedByMe} />
+                </div>
+              </div>
+            )}
+            {!isSelf && !blockedByMe && unlocked && (
               <div className="flex flex-wrap items-center gap-2">
                 <FollowButton
                   nickname={profile.nickname}
@@ -122,9 +145,10 @@ export default async function ProfilePage({
                   </span>
                   마주한 사이
                 </p>
+                <BlockButton nickname={profile.nickname} blocked={blockedByMe} />
               </div>
             )}
-            {!isSelf && !unlocked && (
+            {!isSelf && !blockedByMe && !unlocked && (
               <div>
                 <InterestButton
                   nickname={profile.nickname}
@@ -137,6 +161,9 @@ export default async function ProfilePage({
                   {INTEREST_STREAK_TARGET}일 연속으로 관심을 등록하면 팔로우와 메시지가 열려요.
                   하루라도 비우면 처음부터 다시 시작해요.
                 </p>
+                <div className="mt-2">
+                  <BlockButton nickname={profile.nickname} blocked={blockedByMe} />
+                </div>
               </div>
             )}
           </div>
