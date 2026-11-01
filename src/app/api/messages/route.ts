@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 
 export async function GET() {
@@ -8,8 +8,10 @@ export async function GET() {
     return NextResponse.json({ error: "로그인이 필요해요." }, { status: 401 });
   }
 
+  const db = await getDb();
+
   // one row per conversation partner, with the latest message
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT
          u.nickname AS nickname,

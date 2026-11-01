@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
-import path from "path";
-import fs from "fs/promises";
-import db from "@/lib/db";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { VISIBLE_POST_SQL } from "@/lib/moderation";
-
-const UPLOAD_DIR = path.join(process.cwd(), "uploads");
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -14,11 +11,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "로그인이 필요해요." }, { status: 401 });
   }
 
+  const db = await getDb();
   const scope = req.nextUrl.searchParams.get("scope") || "feed";
 
   let rows;
   if (scope === "mine") {
-    rows = db
+    rows = await db
       .prepare(
         `SELECT posts.id, posts.image_path, posts.caption, posts.created_at,
                 users.nickname, users.display_name, users.avatar_path
@@ -29,7 +27,7 @@ export async function GET(req: NextRequest) {
       .all(user.id);
   } else {
     // feed: posts from people I follow + myself
-    rows = db
+    rows = await db
       .prepare(
         `SELECT posts.id, posts.image_path, posts.caption, posts.created_at,
                 users.nickname, users.display_name, users.avatar_path
@@ -63,20 +61,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "사진을 선택해주세요." }, { status: 400 });
   }
 
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
-
+  const { env } = await getCloudflareContext({ async: true });
   const ext = (file.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
   const filename = `${nanoid()}.${ext}`;
-  const filepath = path.join(UPLOAD_DIR, filename);
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  await fs.writeFile(filepath, buffer);
+  await env.UPLOADS.put(filename, await file.arrayBuffer(), {
+    httpMetadata: { contentType: file.type || "image/jpeg" },
+  });
 
+  const db = await getDb();
   const id = nanoid();
-  db.prepare(
-    `INSERT INTO posts (id, user_id, image_path, caption, created_at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(id, user.id, `/api/uploads/${filename}`, caption, new Date().toISOString());
+  await db
+    .prepare(
+      `INSERT INTO posts (id, user_id, image_path, caption, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(id, user.id, `/api/uploads/${filename}`, caption, new Date().toISOString());
 
   return NextResponse.json({ ok: true, id });
 }

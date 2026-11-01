@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import NavBar from "@/components/NavBar";
 import FollowButton from "@/components/FollowButton";
 import InterestButton from "@/components/InterestButton";
@@ -40,49 +40,48 @@ export default async function ProfilePage({
   if (!me) redirect("/login");
 
   const { nickname } = await params;
+  const db = await getDb();
 
-  const profile = db
+  const profile = await db
     .prepare(
       "SELECT id, nickname, display_name, bio, avatar_path FROM users WHERE nickname = ?"
     )
-    .get(nickname) as ProfileRow | undefined;
+    .get<ProfileRow>(nickname);
 
   if (!profile) notFound();
 
   const isSelf = me.id === profile.id;
-  const blockedByMe = isSelf ? false : isBlocked(me.id, profile.id);
+  const blockedByMe = isSelf ? false : await isBlocked(me.id, profile.id);
 
   const posts = isSelf
-    ? (db
+    ? await db
         .prepare(
           "SELECT id, image_path, caption FROM posts WHERE user_id = ? ORDER BY created_at DESC"
         )
-        .all(profile.id) as PostRow[])
+        .all<PostRow>(profile.id)
     : blockedByMe
     ? []
-    : (db
+    : await db
         .prepare(
           `SELECT id, image_path, caption FROM posts
            WHERE user_id = ? AND ${VISIBLE_POST_SQL}
            ORDER BY created_at DESC`
         )
-        .all(profile.id, me.id, me.id, me.id) as PostRow[]);
+        .all<PostRow>(profile.id, me.id, me.id, me.id);
 
   const isFollowing = isSelf
     ? false
-    : !!db
-        .prepare(
-          "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?"
-        )
-        .get(me.id, profile.id);
+    : !!(await db
+        .prepare("SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?")
+        .get(me.id, profile.id));
 
-  const unlocked = isSelf ? false : isUnlocked(me.id, profile.id);
+  const unlocked = isSelf ? false : await isUnlocked(me.id, profile.id);
   const streak = isSelf
     ? 0
     : unlocked
     ? INTEREST_STREAK_TARGET
-    : getInterestStreak(me.id, profile.id);
-  const todayTarget = isSelf ? null : getTodayRegistrationTarget(me.id);
+    : await getInterestStreak(me.id, profile.id);
+  const todayTarget = isSelf ? null : await getTodayRegistrationTarget(me.id);
   const registeredToday = !isSelf && todayTarget === profile.id;
   const canRegisterToday = isSelf ? false : !todayTarget || registeredToday;
 

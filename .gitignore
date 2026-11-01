@@ -6,3 +6,6 @@ uploads/*
 !uploads/.gitkeep
 !data/.gitkeep
 tsconfig.tsbuildinfo
+.open-next
+.wrangler
+.dev.vars

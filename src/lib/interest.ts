@@ -1,4 +1,4 @@
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 
 export const INTEREST_STREAK_TARGET = 7;
 
@@ -8,27 +8,35 @@ function daysBetween(earlier: string, later: string): number {
   return Math.round((b - a) / 86400000);
 }
 
-export function getTodayLocalDate(): string {
-  const row = db.prepare(`SELECT date('now', 'localtime') AS d`).get() as {
-    d: string;
-  };
-  return row.d;
+export async function getTodayLocalDate(): Promise<string> {
+  const db = await getDb();
+  const row = await db
+    .prepare(`SELECT date('now', 'localtime') AS d`)
+    .get<{ d: string }>();
+  return row!.d;
 }
 
 // the target_id the user already registered interest in today, if any
-export function getTodayRegistrationTarget(userId: string): string | null {
-  const row = db
+export async function getTodayRegistrationTarget(
+  userId: string
+): Promise<string | null> {
+  const db = await getDb();
+  const row = await db
     .prepare(
       `SELECT target_id FROM interest_registrations
        WHERE user_id = ? AND date(created_at, 'localtime') = date('now', 'localtime')
        LIMIT 1`
     )
-    .get(userId) as { target_id: string } | undefined;
+    .get<{ target_id: string }>(userId);
   return row ? row.target_id : null;
 }
 
-export function isUnlocked(followerId: string, followeeId: string): boolean {
-  const row = db
+export async function isUnlocked(
+  followerId: string,
+  followeeId: string
+): Promise<boolean> {
+  const db = await getDb();
+  const row = await db
     .prepare(
       "SELECT 1 FROM interest_unlocks WHERE follower_id = ? AND followee_id = ?"
     )
@@ -38,19 +46,23 @@ export function isUnlocked(followerId: string, followeeId: string): boolean {
 
 // consecutive-day streak of interest registrations by followerId on targetId,
 // alive only if the most recent registration is today or yesterday
-export function getInterestStreak(followerId: string, targetId: string): number {
-  const rows = db
+export async function getInterestStreak(
+  followerId: string,
+  targetId: string
+): Promise<number> {
+  const db = await getDb();
+  const rows = await db
     .prepare(
       `SELECT DISTINCT date(created_at, 'localtime') AS d
        FROM interest_registrations
        WHERE user_id = ? AND target_id = ?
        ORDER BY d DESC`
     )
-    .all(followerId, targetId) as { d: string }[];
+    .all<{ d: string }>(followerId, targetId);
 
   if (rows.length === 0) return 0;
 
-  const today = getTodayLocalDate();
+  const today = await getTodayLocalDate();
   const gapFromToday = daysBetween(rows[0].d, today);
   if (gapFromToday > 1) return 0; // a day was missed; streak died
 

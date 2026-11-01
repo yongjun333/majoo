@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import NavBar from "@/components/NavBar";
 import ReportAdminActions from "@/components/ReportAdminActions";
 import { HIDE_THRESHOLD, isAdmin } from "@/lib/moderation";
@@ -18,9 +18,10 @@ type ReportedPost = {
 export default async function AdminReportsPage() {
   const me = await getCurrentUser();
   if (!me) redirect("/login");
-  if (!isAdmin(me)) redirect("/feed");
+  if (!(await isAdmin(me))) redirect("/feed");
 
-  const rows = db
+  const db = await getDb();
+  const rows = await db
     .prepare(
       `SELECT posts.id, posts.image_path, posts.caption,
               users.nickname, users.display_name,
@@ -33,7 +34,7 @@ export default async function AdminReportsPage() {
        GROUP BY posts.id
        ORDER BY open_count DESC, posts.created_at DESC`
     )
-    .all() as ReportedPost[];
+    .all<ReportedPost>();
 
   return (
     <>

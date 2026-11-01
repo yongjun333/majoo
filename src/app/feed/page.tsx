@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import NavBar from "@/components/NavBar";
 import PostCard, { PostCardData } from "@/components/PostCard";
 import FollowButton from "@/components/FollowButton";
@@ -18,7 +18,9 @@ export default async function FeedPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const followedPosts = db
+  const db = await getDb();
+
+  const followedPosts = await db
     .prepare(
       `SELECT posts.id, posts.image_path, posts.caption, posts.created_at,
               users.nickname, users.display_name, users.avatar_path
@@ -32,9 +34,9 @@ export default async function FeedPage() {
        ORDER BY posts.created_at DESC
        LIMIT 100`
     )
-    .all(user.id, user.id, user.id, user.id) as PostCardData[];
+    .all<PostCardData>(user.id, user.id, user.id, user.id);
 
-  const explorePosts = db
+  const explorePosts = await db
     .prepare(
       `SELECT posts.id, posts.image_path, posts.caption, posts.created_at,
               users.nickname, users.display_name, users.avatar_path, users.id AS user_id
@@ -48,19 +50,19 @@ export default async function FeedPage() {
        ORDER BY RANDOM()
        LIMIT 20`
     )
-    .all(user.id, user.id, user.id, user.id) as (PostCardData & { user_id: string })[];
+    .all<PostCardData & { user_id: string }>(user.id, user.id, user.id, user.id);
 
-  const todayInterestTarget = getTodayRegistrationTarget(user.id);
+  const todayInterestTarget = await getTodayRegistrationTarget(user.id);
   const interestByNickname = new Map<
     string,
     { streak: number; unlocked: boolean; registeredToday: boolean; canRegisterToday: boolean }
   >();
   for (const post of explorePosts) {
     if (interestByNickname.has(post.nickname)) continue;
-    const unlocked = isUnlocked(user.id, post.user_id);
+    const unlocked = await isUnlocked(user.id, post.user_id);
     const streak = unlocked
       ? INTEREST_STREAK_TARGET
-      : getInterestStreak(user.id, post.user_id);
+      : await getInterestStreak(user.id, post.user_id);
     const registeredToday = todayInterestTarget === post.user_id;
     const canRegisterToday = !todayInterestTarget || registeredToday;
     interestByNickname.set(post.nickname, {

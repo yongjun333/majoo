@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import path from "path";
-import fs from "fs/promises";
-import db from "@/lib/db";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-
-const UPLOAD_DIR = path.join(process.cwd(), "uploads");
 
 export async function DELETE(
   req: NextRequest,
@@ -16,10 +13,11 @@ export async function DELETE(
   }
 
   const { id } = await params;
+  const db = await getDb();
 
-  const post = db
+  const post = await db
     .prepare("SELECT id, user_id, image_path FROM posts WHERE id = ?")
-    .get(id) as { id: string; user_id: string; image_path: string } | undefined;
+    .get<{ id: string; user_id: string; image_path: string }>(id);
 
   if (!post) {
     return NextResponse.json({ error: "게시물을 찾을 수 없어요." }, { status: 404 });
@@ -28,12 +26,12 @@ export async function DELETE(
     return NextResponse.json({ error: "삭제 권한이 없어요." }, { status: 403 });
   }
 
-  db.prepare("DELETE FROM posts WHERE id = ?").run(id);
+  await db.prepare("DELETE FROM posts WHERE id = ?").run(id);
 
   const filename = post.image_path.split("/").pop();
   if (filename) {
-    const filepath = path.join(UPLOAD_DIR, filename);
-    await fs.unlink(filepath).catch(() => {});
+    const { env } = await getCloudflareContext({ async: true });
+    await env.UPLOADS.delete(filename).catch(() => {});
   }
 
   return NextResponse.json({ ok: true });

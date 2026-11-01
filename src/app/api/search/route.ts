@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
@@ -13,7 +13,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ users: [] });
   }
 
-  const users = db
+  const db = await getDb();
+  const users = await db
     .prepare(
       `SELECT nickname, display_name, avatar_path FROM users
        WHERE nickname LIKE ? OR display_name LIKE ?

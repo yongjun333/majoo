@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { isUnlocked } from "@/lib/interest";
 import { isBlocked, isBlockedEitherWay } from "@/lib/block";
@@ -15,37 +15,43 @@ export async function GET(
   }
 
   const { nickname } = await params;
-  const other = db
+  const db = await getDb();
+  const other = await db
     .prepare(
       "SELECT id, nickname, display_name, avatar_path FROM users WHERE nickname = ?"
     )
-    .get(nickname) as
-    | { id: string; nickname: string; display_name: string; avatar_path: string | null }
-    | undefined;
+    .get<{ id: string; nickname: string; display_name: string; avatar_path: string | null }>(
+      nickname
+    );
 
   if (!other) {
     return NextResponse.json({ error: "사용자를 찾을 수 없어요." }, { status: 404 });
   }
 
-  const messages = db
+  const messages = await db
     .prepare(
       `SELECT id, sender_id, body, created_at FROM messages
        WHERE (sender_id = ? AND recipient_id = ?)
           OR (sender_id = ? AND recipient_id = ?)
        ORDER BY created_at ASC`
     )
-    .all(me.id, other.id, other.id, me.id);
+    .all<{ id: string; sender_id: string; body: string; created_at: string }>(
+      me.id,
+      other.id,
+      other.id,
+      me.id
+    );
 
-  const sentToday = db
+  const sentToday = await db
     .prepare(
       `SELECT 1 FROM messages
        WHERE sender_id = ? AND date(created_at, 'localtime') = date('now', 'localtime')`
     )
     .get(me.id);
 
-  const unlocked = isUnlocked(me.id, other.id);
-  const blockedByMe = isBlocked(me.id, other.id);
-  const blocked = blockedByMe || isBlocked(other.id, me.id);
+  const unlocked = await isUnlocked(me.id, other.id);
+  const blockedByMe = await isBlocked(me.id, other.id);
+  const blocked = blockedByMe || (await isBlocked(other.id, me.id));
 
   return NextResponse.json({
     other: {
@@ -53,15 +59,12 @@ export async function GET(
       displayName: other.display_name,
       avatarPath: other.avatar_path,
     },
-    messages: messages.map((m) => {
-      const row = m as { id: string; sender_id: string; body: string; created_at: string };
-      return {
-        id: row.id,
-        body: row.body,
-        createdAt: row.created_at,
-        fromMe: row.sender_id === me.id,
-      };
-    }),
+    messages: messages.map((row) => ({
+      id: row.id,
+      body: row.body,
+      createdAt: row.created_at,
+      fromMe: row.sender_id === me.id,
+    })),
     unlocked,
     blocked,
     blockedByMe,
@@ -79,9 +82,10 @@ export async function POST(
   }
 
   const { nickname } = await params;
-  const other = db
+  const db = await getDb();
+  const other = await db
     .prepare("SELECT id FROM users WHERE nickname = ?")
-    .get(nickname) as { id: string } | undefined;
+    .get<{ id: string }>(nickname);
 
   if (!other) {
     return NextResponse.json({ error: "사용자를 찾을 수 없어요." }, { status: 404 });
@@ -89,17 +93,17 @@ export async function POST(
   if (other.id === me.id) {
     return NextResponse.json({ error: "스스로에게 보낼 수 없어요." }, { status: 400 });
   }
-  if (!isUnlocked(me.id, other.id)) {
+  if (!(await isUnlocked(me.id, other.id))) {
     return NextResponse.json(
       { error: "아직 관심 등록 7일을 채우지 않아서 메시지를 보낼 수 없어요." },
       { status: 403 }
     );
   }
-  if (isBlockedEitherWay(me.id, other.id)) {
+  if (await isBlockedEitherWay(me.id, other.id)) {
     return NextResponse.json({ error: "메시지를 보낼 수 없어요." }, { status: 403 });
   }
 
-  const { body } = await req.json();
+  const { body } = (await req.json()) as { body: string };
   const text = (body || "").trim();
   if (!text) {
     return NextResponse.json({ error: "메시지를 입력해주세요." }, { status: 400 });
@@ -108,7 +112,7 @@ export async function POST(
     return NextResponse.json({ error: "메시지가 너무 길어요." }, { status: 400 });
   }
 
-  const sentToday = db
+  const sentToday = await db
     .prepare(
       `SELECT 1 FROM messages
        WHERE sender_id = ? AND date(created_at, 'localtime') = date('now', 'localtime')`
@@ -124,10 +128,12 @@ export async function POST(
 
   const id = nanoid();
   const now = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO messages (id, sender_id, recipient_id, body, created_at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(id, me.id, other.id, text, now);
+  await db
+    .prepare(
+      `INSERT INTO messages (id, sender_id, recipient_id, body, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(id, me.id, other.id, text, now);
 
   return NextResponse.json({ ok: true, id });
 }

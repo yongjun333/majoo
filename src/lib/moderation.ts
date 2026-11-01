@@ -1,4 +1,4 @@
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import type { User } from "@/lib/auth";
 
 // 열린 신고가 이 건수 이상이면 모두에게 숨겨요.
@@ -13,12 +13,13 @@ export const VISIBLE_POST_SQL = `
 `;
 
 // 가장 먼저 가입한 사람, 또는 ADMIN_NICKNAME으로 지정한 사람이 관리자예요.
-export function isAdmin(user: User | null): boolean {
+export async function isAdmin(user: User | null): Promise<boolean> {
   if (!user) return false;
   const envNickname = process.env.ADMIN_NICKNAME;
   if (envNickname) return user.nickname === envNickname;
-  const first = db
+  const db = await getDb();
+  const first = await db
     .prepare("SELECT id FROM users ORDER BY created_at ASC LIMIT 1")
-    .get() as { id: string } | undefined;
+    .get<{ id: string }>();
   return !!first && first.id === user.id;
 }

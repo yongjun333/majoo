@@ -1,94 +1,51 @@
-import Database from "better-sqlite3";
-import path from "path";
-import fs from "fs";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
-const dataDir = path.join(process.cwd(), "data");
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+// better-sqlite3의 .get()/.all()/.run() 과 비슷한 모양을 유지하는 D1 래퍼예요.
+// 차이는 전부 비동기라서 호출부에서 await를 붙여야 한다는 것뿐이에요.
+type Row = Record<string, unknown>;
+
+class Stmt {
+  constructor(private d1: D1Database, private sql: string) {}
+
+  async get<T = Row>(...args: unknown[]): Promise<T | undefined> {
+    const row = await this.d1
+      .prepare(this.sql)
+      .bind(...args)
+      .first();
+    return (row as T | null) ?? undefined;
+  }
+
+  async all<T = Row>(...args: unknown[]): Promise<T[]> {
+    const res = await this.d1
+      .prepare(this.sql)
+      .bind(...args)
+      .all();
+    return (res.results as T[]) ?? [];
+  }
+
+  async run(...args: unknown[]): Promise<void> {
+    await this.d1
+      .prepare(this.sql)
+      .bind(...args)
+      .run();
+  }
 }
 
-const dbPath = path.join(dataDir, "app.db");
-const db = new Database(dbPath);
-db.pragma("journal_mode = WAL");
+class DB {
+  constructor(private d1: D1Database) {}
+  prepare(sql: string) {
+    return new Stmt(this.d1, sql);
+  }
+}
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    nickname TEXT UNIQUE NOT NULL,
-    display_name TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    bio TEXT DEFAULT '',
-    avatar_path TEXT DEFAULT NULL,
-    created_at TEXT NOT NULL
-  );
+let cached: DB | null = null;
 
-  CREATE TABLE IF NOT EXISTS posts (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    image_path TEXT NOT NULL,
-    caption TEXT DEFAULT '',
-    created_at TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id)
-  );
+export async function getDb(): Promise<DB> {
+  if (cached) return cached;
+  const { env } = await getCloudflareContext({ async: true });
+  cached = new DB(env.DB);
+  return cached;
+}
 
-  CREATE TABLE IF NOT EXISTS follows (
-    follower_id TEXT NOT NULL,
-    followee_id TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (follower_id, followee_id)
-  );
-
-  CREATE TABLE IF NOT EXISTS sessions (
-    token TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS follow_log (
-    id TEXT PRIMARY KEY,
-    follower_id TEXT NOT NULL,
-    followee_id TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS messages (
-    id TEXT PRIMARY KEY,
-    sender_id TEXT NOT NULL,
-    recipient_id TEXT NOT NULL,
-    body TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS interest_registrations (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    target_id TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS interest_unlocks (
-    follower_id TEXT NOT NULL,
-    followee_id TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (follower_id, followee_id)
-  );
-
-  CREATE TABLE IF NOT EXISTS blocks (
-    blocker_id TEXT NOT NULL,
-    blocked_id TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (blocker_id, blocked_id)
-  );
-
-  CREATE TABLE IF NOT EXISTS reports (
-    id TEXT PRIMARY KEY,
-    reporter_id TEXT NOT NULL,
-    post_id TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'open',
-    created_at TEXT NOT NULL,
-    UNIQUE(reporter_id, post_id)
-  );
-`);
-
-export default db;
+// 테이블 스키마는 migrations/0001_init.sql 에 있어요.
+// `npx wrangler d1 migrations apply majoo-db` (로컬은 --local)로 적용해요.

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 
 export async function GET(
@@ -8,27 +8,26 @@ export async function GET(
 ) {
   const { nickname } = await params;
   const me = await getCurrentUser();
+  const db = await getDb();
 
-  const profile = db
+  const profile = await db
     .prepare(
       "SELECT id, nickname, display_name, bio, avatar_path, created_at FROM users WHERE nickname = ?"
     )
-    .get(nickname) as
-    | {
-        id: string;
-        nickname: string;
-        display_name: string;
-        bio: string;
-        avatar_path: string | null;
-        created_at: string;
-      }
-    | undefined;
+    .get<{
+      id: string;
+      nickname: string;
+      display_name: string;
+      bio: string;
+      avatar_path: string | null;
+      created_at: string;
+    }>(nickname);
 
   if (!profile) {
     return NextResponse.json({ error: "사용자를 찾을 수 없어요." }, { status: 404 });
   }
 
-  const posts = db
+  const posts = await db
     .prepare(
       "SELECT id, image_path, caption, created_at FROM posts WHERE user_id = ? ORDER BY created_at DESC"
     )
@@ -36,10 +35,8 @@ export async function GET(
 
   let isFollowing = false;
   if (me && me.id !== profile.id) {
-    const row = db
-      .prepare(
-        "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?"
-      )
+    const row = await db
+      .prepare("SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?")
       .get(me.id, profile.id);
     isFollowing = !!row;
   }

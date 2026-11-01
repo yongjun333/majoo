@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import {
   INTEREST_STREAK_TARGET,
@@ -19,9 +19,10 @@ export async function GET(
   }
 
   const { nickname } = await params;
-  const target = db
+  const db = await getDb();
+  const target = await db
     .prepare("SELECT id FROM users WHERE nickname = ?")
-    .get(nickname) as { id: string } | undefined;
+    .get<{ id: string }>(nickname);
 
   if (!target) {
     return NextResponse.json({ error: "사용자를 찾을 수 없어요." }, { status: 404 });
@@ -30,11 +31,11 @@ export async function GET(
     return NextResponse.json({ error: "스스로에게는 등록할 수 없어요." }, { status: 400 });
   }
 
-  const unlocked = isUnlocked(me.id, target.id);
+  const unlocked = await isUnlocked(me.id, target.id);
   const streak = unlocked
     ? INTEREST_STREAK_TARGET
-    : getInterestStreak(me.id, target.id);
-  const todayTarget = getTodayRegistrationTarget(me.id);
+    : await getInterestStreak(me.id, target.id);
+  const todayTarget = await getTodayRegistrationTarget(me.id);
   const registeredToday = todayTarget === target.id;
   const canRegisterToday = !todayTarget || registeredToday;
 
@@ -57,9 +58,10 @@ export async function POST(
   }
 
   const { nickname } = await params;
-  const target = db
+  const db = await getDb();
+  const target = await db
     .prepare("SELECT id FROM users WHERE nickname = ?")
-    .get(nickname) as { id: string } | undefined;
+    .get<{ id: string }>(nickname);
 
   if (!target) {
     return NextResponse.json({ error: "사용자를 찾을 수 없어요." }, { status: 404 });
@@ -68,7 +70,7 @@ export async function POST(
     return NextResponse.json({ error: "스스로에게는 등록할 수 없어요." }, { status: 400 });
   }
 
-  if (isUnlocked(me.id, target.id)) {
+  if (await isUnlocked(me.id, target.id)) {
     return NextResponse.json({
       ok: true,
       streak: INTEREST_STREAK_TARGET,
@@ -76,7 +78,7 @@ export async function POST(
     });
   }
 
-  const todayTarget = getTodayRegistrationTarget(me.id);
+  const todayTarget = await getTodayRegistrationTarget(me.id);
 
   if (todayTarget && todayTarget !== target.id) {
     return NextResponse.json(
@@ -86,23 +88,27 @@ export async function POST(
   }
 
   if (todayTarget === target.id) {
-    const streak = getInterestStreak(me.id, target.id);
+    const streak = await getInterestStreak(me.id, target.id);
     return NextResponse.json({ ok: true, streak, unlocked: streak >= INTEREST_STREAK_TARGET });
   }
 
-  db.prepare(
-    `INSERT INTO interest_registrations (id, user_id, target_id, created_at)
-     VALUES (?, ?, ?, ?)`
-  ).run(nanoid(), me.id, target.id, new Date().toISOString());
+  await db
+    .prepare(
+      `INSERT INTO interest_registrations (id, user_id, target_id, created_at)
+       VALUES (?, ?, ?, ?)`
+    )
+    .run(nanoid(), me.id, target.id, new Date().toISOString());
 
-  const streak = getInterestStreak(me.id, target.id);
+  const streak = await getInterestStreak(me.id, target.id);
   const unlocked = streak >= INTEREST_STREAK_TARGET;
 
   if (unlocked) {
-    db.prepare(
-      `INSERT OR IGNORE INTO interest_unlocks (follower_id, followee_id, created_at)
-       VALUES (?, ?, ?)`
-    ).run(me.id, target.id, new Date().toISOString());
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO interest_unlocks (follower_id, followee_id, created_at)
+         VALUES (?, ?, ?)`
+      )
+      .run(me.id, target.id, new Date().toISOString());
   }
 
   return NextResponse.json({ ok: true, streak, unlocked });

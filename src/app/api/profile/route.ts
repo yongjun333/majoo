@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
-import path from "path";
-import fs from "fs/promises";
-import db from "@/lib/db";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-
-const UPLOAD_DIR = path.join(process.cwd(), "uploads");
 
 export async function PATCH(req: NextRequest) {
   const user = await getCurrentUser();
@@ -13,6 +10,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "로그인이 필요해요." }, { status: 401 });
   }
 
+  const db = await getDb();
   const formData = await req.formData();
   const displayName = (formData.get("displayName") as string | null)?.trim();
   const bio = (formData.get("bio") as string | null) ?? undefined;
@@ -21,22 +19,22 @@ export async function PATCH(req: NextRequest) {
   let avatarPath: string | undefined;
 
   if (avatar && avatar.size > 0) {
-    await fs.mkdir(UPLOAD_DIR, { recursive: true });
+    const { env } = await getCloudflareContext({ async: true });
     const ext = (avatar.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
     const filename = `avatar-${nanoid()}.${ext}`;
-    const filepath = path.join(UPLOAD_DIR, filename);
-    const buffer = Buffer.from(await avatar.arrayBuffer());
-    await fs.writeFile(filepath, buffer);
+    await env.UPLOADS.put(filename, await avatar.arrayBuffer(), {
+      httpMetadata: { contentType: avatar.type || "image/jpeg" },
+    });
     avatarPath = `/api/uploads/${filename}`;
 
     // clean up old avatar file if any
-    const old = db
+    const old = await db
       .prepare("SELECT avatar_path FROM users WHERE id = ?")
-      .get(user.id) as { avatar_path: string | null } | undefined;
+      .get<{ avatar_path: string | null }>(user.id);
     if (old?.avatar_path) {
       const oldFilename = old.avatar_path.split("/").pop();
       if (oldFilename) {
-        await fs.unlink(path.join(UPLOAD_DIR, oldFilename)).catch(() => {});
+        await env.UPLOADS.delete(oldFilename).catch(() => {});
       }
     }
   }
@@ -59,9 +57,9 @@ export async function PATCH(req: NextRequest) {
 
   if (updates.length > 0) {
     values.push(user.id);
-    db.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).run(
-      ...values
-    );
+    await db
+      .prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`)
+      .run(...values);
   }
 
   return NextResponse.json({ ok: true, avatarPath });

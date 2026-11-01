@@ -1,12 +1,19 @@
-import db from "@/lib/db";
+import { getDb } from "@/lib/db";
 
-export function isBlocked(blockerId: string, blockedId: string): boolean {
-  const row = db
+export async function isBlocked(
+  blockerId: string,
+  blockedId: string
+): Promise<boolean> {
+  const db = await getDb();
+  const row = await db
     .prepare("SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?")
     .get(blockerId, blockedId);
   return !!row;
 }
 
-export function isBlockedEitherWay(aId: string, bId: string): boolean {
-  return isBlocked(aId, bId) || isBlocked(bId, aId);
+export async function isBlockedEitherWay(
+  aId: string,
+  bId: string
+): Promise<boolean> {
+  return (await isBlocked(aId, bId)) || (await isBlocked(bId, aId));
 }
